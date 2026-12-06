@@ -33,6 +33,14 @@ def run(speech_service, selection_watcher, read_voices):
     if alias not in voices:
         emit("error", "The English voice is missing. Run setup again.")
         return
+    # Initialize Piper's native NumPy extension on the main Python thread.
+    # A cold import from the synthesis thread can hang on Windows.
+    emit("warming", "Loading the English voice…")
+    try:
+        __import__("piper")
+    except ImportError:
+        emit("error", "Could not load the installed English voice runtime.")
+        return
     phrases = queue.SimpleQueue()
     commands = queue.SimpleQueue()
     disconnected = threading.Event()

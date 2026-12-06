@@ -45,7 +45,8 @@ export function setup(ctx: PanelContext) {
 
 export default function Panel() {
   const current = read(state)
-  const busy = ['loading', 'starting', 'installing'].includes(current.phase)
+  const busy = ['loading', 'starting', 'installing'].includes(current.phase) ||
+    (current.phase === 'warming' && !current.active)
   const label = current.paused ? 'Paused' : current.phase === 'speaking' ? 'Speaking'
     : current.phase === 'warming' ? 'Loading voice'
     : current.phase === 'installing' ? 'Setting up'

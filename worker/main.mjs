@@ -67,7 +67,7 @@ export default async function activate(orca) {
     child.stdin.on('error', () => {})
     const lines = createInterface({ input: child.stdout })
     const startup = setTimeout(() => {
-      if (reader !== child || state.phase !== 'starting') return
+      if (reader !== child || state.active || state.phase === 'error') return
       update({ phase: 'error', detail: 'The local speech helper did not start.' })
       child.stdin.end()
       child.kill()
@@ -79,7 +79,7 @@ export default async function activate(orca) {
         if (typeof message.detail !== 'string' || typeof message.active !== 'boolean'
             || typeof message.paused !== 'boolean'
             || !['idle', 'starting', 'listening', 'warming', 'speaking', 'paused', 'error'].includes(message.phase)) return
-        clearTimeout(startup)
+        if (message.active || message.phase === 'error') clearTimeout(startup)
         const hotkeys = Array.isArray(message.hotkeys)
           ? message.hotkeys.filter((name) => name === 'Ctrl+Alt+S' || name === 'Ctrl+Alt+P')
           : []

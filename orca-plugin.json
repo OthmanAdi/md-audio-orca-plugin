@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "md-audio-speech",
   "name": "md-audio · Select to Listen",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Highlight an Orca terminal reply to hear it locally on Windows. Set up the English voice and stop or pause speech from Orca.",
   "license": "MIT",
   "icon": "assets/md-audio.png",
