@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "md-audio-speech",
+  "name": "md-audio · Select to Listen",
+  "version": "1.0.0",
+  "description": "Highlight an Orca terminal reply to hear it locally on Windows. Set up the English voice and stop or pause speech from Orca.",
+  "license": "MIT",
+  "icon": "assets/md-audio.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Select to Listen for Orca on Windows, with a highlighted sentence and an audio waveform"
+  },
+  "engines": { "orca": ">=1.4.292" },
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "contributes": {
+    "panels": [{
+      "id": "speech",
+      "title": "Select to Listen",
+      "icon": { "path": "M4 8h4M4 12h4M4 16h4M12 9v6M16 5v14M20 8v8" },
+      "entry": "src/panel.tsx",
+      "ui": "components"
+    }],
+    "commands": [
+      { "id": "speech-stop", "title": "md-audio: Stop speaking" },
+      { "id": "speech-toggle", "title": "md-audio: Pause or resume listening" }
+    ],
+    "statusBarItems": [{
+      "id": "speech",
+      "text": "Speech",
+      "icon": "activity",
+      "tooltip": "Select to Listen",
+      "command": "speech-toggle"
+    }]
+  },
+  "capabilities": []
+}
