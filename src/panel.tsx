@@ -1,4 +1,4 @@
-import { atom, Badge, Button, Heading, plugin, read, Row, set, Stack, Text, type PanelContext } from 'orca'
+import { atom, Badge, Button, Heading, plugin, read, Row, Select, set, Stack, Text, type PanelContext } from 'orca'
 
 type SpeechState = {
   epoch: number
@@ -9,15 +9,28 @@ type SpeechState = {
   active: boolean
   paused: boolean
   hotkeys: string[]
+  voice: string
+  kokoroReady: boolean
+  voiceInstalling: boolean
+  voiceDetail: string
 }
 
 const state = atom<SpeechState>({
   epoch: 0, revision: 0, phase: 'loading', detail: 'Checking local speech…',
   installed: false, active: false, paused: false, hotkeys: [],
+  voice: 'lessac', kokoroReady: false, voiceInstalling: false, voiceDetail: '',
 })
 const failed = atom(false)
 
-type Method = 'speech.status' | 'speech.setup' | 'speech.start' | 'speech.stop' | 'speech.pause' | 'speech.resume'
+type Method = 'speech.status' | 'speech.setup' | 'speech.start' | 'speech.stop' | 'speech.pause'
+  | 'speech.resume' | 'speech.preview' | 'speech.voice' | 'speech.kokoro'
+
+const piper = { value: 'lessac', label: 'Piper Lessac · fast' }
+const kokoro = [
+  { value: 'heart', label: 'Kokoro Heart' },
+  { value: 'sarah', label: 'Kokoro Sarah' },
+  { value: 'adam', label: 'Kokoro Adam' },
+]
 
 function show(next: SpeechState) {
   const previous = read(state)
@@ -26,10 +39,10 @@ function show(next: SpeechState) {
   }
 }
 
-async function request(method: Method) {
+async function request(method: Method, input?: { voice: string }) {
   set(failed, false)
   try {
-    show(await plugin.request(method) as SpeechState)
+    show(await plugin.request(method, input) as SpeechState)
   } catch {
     set(failed, true)
   }
@@ -86,7 +99,22 @@ export default function Panel() {
               {current.hotkeys.map((key) => key.endsWith('S') ? `${key} to stop` : `${key} to pause or resume`).join(' · ')}
             </Text>}
         </Stack>}
-      <Text size="xs" muted>US English · Piper Lessac. Speech is generated on this computer.</Text>
+      {current.installed &&
+        <Stack gap="sm">
+          <Select label="Voice" value={current.voice}
+            options={current.kokoroReady ? [piper, ...kokoro] : [piper]}
+            onChange={(voice) => void request('speech.voice', { voice })}
+            disabled={busy || current.voiceInstalling} />
+          <Row gap="sm" wrap>
+            <Button icon="play" disabled={!current.active || current.voiceInstalling}
+              onPress={() => void request('speech.preview')}>Preview voice</Button>
+            {!current.kokoroReady &&
+              <Button icon="download" disabled={current.voiceInstalling}
+                onPress={() => void request('speech.kokoro')}>Add Kokoro voices</Button>}
+          </Row>
+          {current.voiceDetail && <Text size="xs">{current.voiceDetail}</Text>}
+        </Stack>}
+      <Text size="xs" muted>US English. Speech is generated on this computer.</Text>
     </Stack>
   )
 }

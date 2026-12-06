@@ -40,7 +40,7 @@ export function verifyPackage(bytes) {
   }
 }
 
-function run(file, args, { cwd, env, signal }) {
+export function run(file, args, { cwd, env, signal }) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted()
     const child = spawn(file, args, { cwd, env, windowsHide: true, stdio: 'ignore' })

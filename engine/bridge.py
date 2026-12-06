@@ -1,9 +1,13 @@
 """Own one Windows speech listener while the Orca plugin worker is connected."""
 
 import json
+from pathlib import Path
 import queue
 import sys
 import threading
+
+KOKORO = {"heart": "af_heart", "sarah": "af_sarah", "adam": "am_adam"}
+PREVIEW = "Here is the short version. You can listen to a reply while you keep working."
 
 
 def emit(phase, detail, *, active=False, paused=False, hotkeys=()):
@@ -23,12 +27,12 @@ def listen():
         emit("error", "Close the standalone md-audio Orca speech window, then click Start listening.")
         return
     try:
-        run(SpeechService, WindowsSelectionWatcher, read_voice_registry)
+        run(SpeechService, WindowsSelectionWatcher, read_voice_registry, Path(sys.argv[2]), sys.argv[3])
     finally:
         mutex.close()
 
 
-def run(speech_service, selection_watcher, read_voices):
+def run(speech_service, selection_watcher, read_voices, kokoro_dir=None, initial="lessac"):
     alias, voices = read_voices(prefer_companion=True)
     if alias not in voices:
         emit("error", "The English voice is missing. Run setup again.")
@@ -45,14 +49,39 @@ def run(speech_service, selection_watcher, read_voices):
     commands = queue.SimpleQueue()
     disconnected = threading.Event()
     paused = False
+    previewing = False
     hotkeys = ()
+    voice = voices[alias]
 
     def report(phase, detail):
         emit(phase, detail, active=True, paused=paused, hotkeys=hotkeys)
 
+    def choose(key):
+        nonlocal alias, voice
+        if key == "lessac":
+            alias, voice = "piper:lessac", voices["piper:lessac"]
+            return True
+        if (
+            key not in KOKORO or kokoro_dir is None
+            or not (kokoro_dir / "installed-0.4.7").is_file()
+        ):
+            return False
+        # Initialize native dependencies on this thread before synthesis starts.
+        try:
+            __import__("kokoro_onnx")
+        except ImportError:
+            return False
+        alias = f"kokoro:{KOKORO[key]}"
+        voice = {"engine": "kokoro", "language": "en-us", "speaker": KOKORO[key],
+                 "model": str(kokoro_dir / "kokoro-v1.0.int8.onnx"),
+                 "config": str(kokoro_dir / "voices-v1.0.bin")}
+        return True
+
     def selected(text):
+        nonlocal previewing
         if not paused and not disconnected.is_set():
-            speech.speak(text, alias, voices[alias])
+            previewing = False
+            speech.speak(text, alias, voice)
 
     def shortcut(action):
         if action == "toggle":
@@ -60,21 +89,37 @@ def run(speech_service, selection_watcher, read_voices):
         else:
             apply("stop")
 
-    def apply(command):
-        nonlocal paused
+    def apply(command, requested_voice=None):
+        nonlocal paused, previewing
         if command == "stop":
+            previewing = False
             watcher.clear_selection()
             speech.stop()
             report("paused" if paused else "listening", "Audio stopped.")
         elif command == "pause":
             paused = True
+            previewing = False
             watcher.set_enabled(False)
             speech.stop()
             report("paused", "Listening paused.")
-        else:
+        elif command == "resume":
             paused = False
             watcher.set_enabled(True)
             report("listening", "Ready. Drag over text in an Orca terminal.")
+        elif command == "voice":
+            if not choose(requested_voice):
+                report("error", "Could not load that voice. Select Piper Lessac to keep listening.")
+                return
+            previewing = False
+            watcher.clear_selection()
+            speech.stop()
+            report("paused" if paused else "warming", "Preparing the selected voice…")
+            speech.warm(alias, voice)
+        elif command == "preview":
+            previewing = True
+            watcher.clear_selection()
+            report("paused" if paused else "warming", "Playing the voice preview…")
+            speech.speak(PREVIEW, alias, voice)
 
     def receive_commands():
         try:
@@ -82,8 +127,10 @@ def run(speech_service, selection_watcher, read_voices):
                 try:
                     data = json.loads(line)
                     command = data.get("command") if isinstance(data, dict) else None
-                    if command in ("stop", "pause", "resume"):
-                        commands.put(command)
+                    if command in ("stop", "pause", "resume", "voice", "preview"):
+                        requested = data.get("voice")
+                        if command != "voice" or isinstance(requested, str):
+                            commands.put((command, requested))
                 except ValueError:
                     continue
         finally:
@@ -95,15 +142,18 @@ def run(speech_service, selection_watcher, read_voices):
     try:
         watcher.start()
         hotkeys = tuple(key for key in ("Ctrl+Alt+S", "Ctrl+Alt+P") if key not in watcher.unavailable_shortcuts)
-        report("warming", "Loading the English voice…")
-        speech.warm(alias, voices[alias])
+        report("warming", "Loading the selected voice…")
+        if initial != "lessac" and not choose(initial):
+            report("error", "The saved voice is unavailable. Select Piper Lessac to keep listening.")
+        else:
+            speech.warm(alias, voice)
         while not disconnected.is_set():
             while not disconnected.is_set():
                 try:
-                    command = commands.get_nowait()
+                    command, requested_voice = commands.get_nowait()
                 except queue.Empty:
                     break
-                apply(command)
+                apply(command, requested_voice)
             if disconnected.is_set():
                 break
             watcher.poll()
@@ -113,13 +163,20 @@ def run(speech_service, selection_watcher, read_voices):
                 except queue.Empty:
                     break
                 if event == "error":
+                    previewing = False
                     report("error", detail)
+                elif event == "speaking" and previewing:
+                    report("paused" if paused else "speaking", "Playing the voice preview.")
+                elif paused and event in ("ready", "finished"):
+                    previewing = False
+                    report("paused", "Listening paused.")
                 elif not paused:
                     if event == "speaking":
                         report("speaking", "Reading the selected text.")
                     elif event == "loading":
-                        report("warming", "Loading the English voice…")
+                        report("warming", "Loading the selected voice…")
                     elif event in ("ready", "finished"):
+                        previewing = False
                         report("listening", "Ready. Drag over text in an Orca terminal.")
             disconnected.wait(0.025)
     finally:

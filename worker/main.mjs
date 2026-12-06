@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { installRelease, locateInstall } from './release.mjs'
+import { hasKokoro, installKokoro, kokoroFolder, voices } from './voices.mjs'
 
 const bridgeFile = fileURLToPath(new URL('../engine/bridge.py', import.meta.url))
 let closeWorker = () => {}
@@ -13,6 +16,16 @@ export default async function activate(orca) {
   const root = supported ? join(local, 'md-audio', 'orca-store') : null
   const controller = new AbortController()
   let install = supported ? await locateInstall(root) : null
+  const ready = await hasKokoro(install)
+  let initialVoice = 'lessac'
+  if (ready) {
+    try {
+      const saved = (await readFile(join(root, 'voice.txt'), 'utf8')).trim()
+      if (voices.includes(saved)) initialVoice = saved
+    } catch {
+      // Old installations use the Piper voice until a choice is saved.
+    }
+  }
   let reader = null
   let state = {
     epoch: Date.now(), revision: 0,
@@ -21,6 +34,7 @@ export default async function activate(orca) {
       ? (install ? 'English voice installed.' : 'Set up the local English voice to start.')
       : 'Select to Listen runs on Orca desktop for Windows x64.',
     installed: Boolean(install), active: false, paused: false, hotkeys: [],
+    voice: initialVoice, kokoroReady: ready, voiceInstalling: false, voiceDetail: '',
   }
 
   let statusKey = null
@@ -56,7 +70,7 @@ export default async function activate(orca) {
       ...process.env, LOCALAPPDATA: install.local, APPDATA: install.roaming,
     }
     const child = spawn(
-      install.python, ['-E', '-B', '-u', bridgeFile, install.source],
+      install.python, ['-E', '-B', '-u', bridgeFile, install.source, kokoroFolder(install), state.voice],
       {
         cwd: install.source, windowsHide: true,
         env,
@@ -106,8 +120,44 @@ export default async function activate(orca) {
     return state
   }
 
-  function send(command) {
-    if (reader && state.active) reader.stdin.write(JSON.stringify({ command }) + '\n')
+  function send(command, voice) {
+    if (reader && state.active) reader.stdin.write(JSON.stringify({ command, voice }) + '\n')
+    return state
+  }
+
+  let selecting = Promise.resolve()
+  function chooseVoice(voice) {
+    const change = async () => {
+      if (!install || !voices.includes(voice) || (voice !== 'lessac' && !state.kokoroReady)) return state
+      const temporary = join(root, 'voice-' + randomUUID() + '.tmp')
+      try {
+        await writeFile(temporary, voice + '\n', { flag: 'wx' })
+        await rename(temporary, join(root, 'voice.txt'))
+      } finally {
+        await rm(temporary, { force: true }).catch(() => undefined)
+      }
+      update({ voice, voiceDetail: '' })
+      if (reader && state.active) send('voice', voice)
+      else if (!reader) start()
+      return state
+    }
+    const result = selecting.then(change)
+    selecting = result.catch(() => undefined)
+    return result
+  }
+
+  function addKokoro() {
+    if (!install || state.kokoroReady || state.voiceInstalling) return state
+    update({ voiceInstalling: true, voiceDetail: 'Preparing Kokoro voices…' })
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600_000)])
+    void installKokoro(install, local, (detail) => update({ voiceDetail: detail }), signal)
+      .then(async () => {
+        if (controller.signal.aborted) return
+        update({ kokoroReady: true, voiceInstalling: false, voiceDetail: '' })
+        await chooseVoice('heart')
+      })
+      .catch(() => update({ voiceInstalling: false,
+        voiceDetail: 'Kokoro setup could not finish. Check your connection and try again.' }))
     return state
   }
 
@@ -135,6 +185,9 @@ export default async function activate(orca) {
   orca.panels.handle('speech.stop', () => send('stop'))
   orca.panels.handle('speech.pause', () => send('pause'))
   orca.panels.handle('speech.resume', () => send('resume'))
+  orca.panels.handle('speech.preview', () => send('preview'))
+  orca.panels.handle('speech.voice', (params) => chooseVoice(params?.voice))
+  orca.panels.handle('speech.kokoro', addKokoro)
   orca.commands.register('speech-stop', () => {
     send('stop')
     return state.active ? 'Speech stopped.' : 'Open Select to Listen to start speaking.'

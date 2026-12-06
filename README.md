@@ -14,9 +14,13 @@ The sidebar has **Stop audio** and **Pause listening**. Click **Speech** in Orca
 
 Close the standalone md-audio Orca speech app before clicking **Start listening** if you are switching from that release. Only one listener runs at a time.
 
+## Choose a voice
+
+The starter voice is **Piper Lessac**. Click **Add Kokoro voices** in Orca to install Heart, Sarah and Adam from one optional download. Setup selects Heart. Choose any voice from the menu and press **Preview voice** to hear a sample. Piper starts faster on most machines. Kokoro generates the audio locally and can take longer. The plugin remembers your choice.
+
 ## What setup installs
 
-The plugin asks Orca for full access so it can start a local Windows process. Setup verifies the published SHA-256 of a fixed [md-audio Windows release](https://github.com/OthmanAdi/md-audio/releases/tag/orca-speech-v1.0.0). It runs that release's installer in a private folder under `%LOCALAPPDATA%\md-audio\orca-store`. There is no separate window or Start menu shortcut. Internet access is needed for setup. Speech works offline after that.
+The plugin asks Orca for full access so it can start a local Windows process. Setup verifies the published SHA-256 of a fixed [md-audio Windows release](https://github.com/OthmanAdi/md-audio/releases/tag/orca-speech-v1.0.0). It runs that release's installer in a private folder under `%LOCALAPPDATA%\md-audio\orca-store`. The optional [Kokoro model and voices](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) are verified before use. There is no separate window or Start menu shortcut. Internet access is needed for setup. Speech works offline after that.
 
 Orca's plugin API doesn't expose the highlighted terminal text. The local process uses Orca's Copy on select behavior and checks for a fresh clipboard update from the foreground Orca process after a drag. A concurrent clipboard write from Orca can still be ambiguous. Simple clicks and keyboard or double-click selections do not start playback. In mouse-aware terminal apps, try **Shift+drag**. Orca's usual clipboard history and sync settings still apply.
 
